@@ -176,7 +176,7 @@ func (p *AddressPolicy) CheckCallTargetRuntime(st *state.StateDB, to common.Addr
 	if len(code) == 0 {
 		return nil // EOA, nothing to scan
 	}
-	return p.CheckBytecodeBlocked(code, input, gasLimit)
+	return p.CheckRuntimeBytecode(code, input, gasLimit)
 }
 
 func (p *AddressPolicy) CheckExpensiveCalls( analysis BytecodeAnalysis, gasLimit uint64) error {

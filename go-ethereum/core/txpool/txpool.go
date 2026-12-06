@@ -878,7 +878,7 @@ func (p *TxPool) checkAddressPolicy(tx *types.Transaction) (PolicyCheckResult, e
 	// ============================================================
 	result.BytecodeStart = time.Now()
 
-	err := pol.CheckBytecodeBlocked(code, tx.Data(), tx.Gas())
+	err := pol.CheckRuntimeBytecode(code, tx.Data(), tx.Gas())
 
 	result.BytecodeEnd = time.Now()
 	result.BytecodeDuration =

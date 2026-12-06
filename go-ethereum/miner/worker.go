@@ -1178,7 +1178,7 @@ func (miner *Miner) commitTransactions(env *environment, plainTxs, blobTxs *tran
 			// Address policy runtime gate: if this tx calls a contract, scan its runtime bytecode
 		if pol := txpool.GetAddressPolicy(); pol != nil && pol.Enabled {
 			if to := tx.To(); to != nil {
-				if err := pol.CheckCallTargetRuntime(env.state, *to); err != nil {
+				if err := pol.CheckCallTargetRuntime(env.state, *to, tx.Data(), tx.Gas(),); err != nil {
 					log.Debug("Skipping tx by address policy (runtime bytecode)", "hash", ltx.Hash, "to", to, "err", err)
 					txs.Pop()
 					continue

@@ -18,12 +18,16 @@ type AddressPolicyConfig struct {
 	RejectZeroAddress  bool     `json:"reject_zero_address"`
 	Blocked            []string `json:"blocked"`
 	AllowHardcoded     []string `json:"allow_hardcoded"`
+	RejectExpensiveUnknownCalls bool   `json:"reject_expensive_unknown_calls"`
+	GasThreshold uint64 `json:"gas_threshold"`	
 }
 
 type AddressPolicy struct {
 	Enabled            bool
 	RejectAnyHardcoded bool
 	BlockedMap         map[common.Address]struct{}
+	RejectExpensiveUnknownCalls bool
+	GasThreshold uint64
 }
 
 var globalPolicy atomic.Value // stores *AddressPolicy
@@ -51,6 +55,8 @@ func LoadAddressPolicyJSON(path string) (*AddressPolicy, error) {
 		Enabled:            cfg.Enabled,
 		RejectAnyHardcoded: cfg.RejectAnyHardcoded,
 		BlockedMap:         make(map[common.Address]struct{}),
+		RejectExpensiveUnknownCalls: cfg.RejectExpensiveUnknownCalls,
+		GasThreshold:	 	cfg.GasThreshold,
 	}
 	for _, s := range cfg.Blocked {
 		s = strings.TrimSpace(s)
@@ -155,7 +161,7 @@ func (p *AddressPolicy) CheckTxAdmission(txTo *common.Address, input []byte) err
 
 // CheckCallTargetRuntime scans deployed runtime bytecode of `to`
 // and rejects if it hard-codes any blocked address.
-func (p *AddressPolicy) CheckCallTargetRuntime(st *state.StateDB, to common.Address) error {
+func (p *AddressPolicy) CheckCallTargetRuntime(st *state.StateDB, to common.Address, input []byte, gasLimit uint64,) error {
 	if p == nil || !p.Enabled {
 		return nil
 	}
@@ -170,5 +176,73 @@ func (p *AddressPolicy) CheckCallTargetRuntime(st *state.StateDB, to common.Addr
 	if len(code) == 0 {
 		return nil // EOA, nothing to scan
 	}
-	return p.CheckBytecodeBlocked(code)
+	return p.CheckBytecodeBlocked(code, input, gasLimit)
+}
+
+func (p *AddressPolicy) CheckExpensiveCalls( analysis BytecodeAnalysis, gasLimit uint64) error {
+
+	//Is the policy ative, enabled, and are we enforcing this rejection
+    if p == nil || !p.Enabled || !p.RejectExpensiveUnknownCalls {
+        return nil
+    }
+
+	
+	//Sanity check: Make sure this a high gas transation
+	if gasLimit < p.GasThreshold {
+		return nil
+	}
+
+    conditionalLoop := false
+    unknownCall := false
+
+	//If there is a loop imbedded in a conditional  
+    for _, loop := range analysis.Loops {
+        if loop.Conditional {
+            conditionalLoop = true
+            break
+        }
+    }
+
+
+	//Keep going untill we get to an unknow call
+    for _, call := range analysis.Calls {
+        if !call.TargetKnown {
+            unknownCall = true
+            continue
+        }
+		if call.TargetKnown {
+			if _, blocked := p.BlockedMap[call.Target]; blocked {
+				return fmt.Errorf("rejected: computed call target is blocked %s", call.Target.Hex(),
+				)
+			}
+		}		
+    }
+
+	//Reject if both are true to be safe
+    if conditionalLoop  && unknownCall {
+        return errors.New(
+            "rejected: high gas limit, conditional loop and unresolved call target",
+        )
+    }
+
+    return nil
+}
+
+
+func (p *AddressPolicy) CheckRuntimeBytecode( code []byte, input []byte, gasLimit uint64) error {
+    if p == nil || !p.Enabled {
+        return nil
+    }
+
+    // Do a simple hardcoded-address check.
+    if err := p.CheckBytecodeBlocked(code); err != nil {
+        return err
+    }
+
+    // Only run the additional analysis for high-gas transactions.
+    if !p.RejectExpensiveUnknownCalls || gasLimit < p.GasThreshold {
+		return nil
+    }
+    analysis := AnalyzeBytecode(code, input)
+    return p.CheckExpensiveCalls(analysis, gasLimit)
 }

@@ -69,6 +69,10 @@ func decodeInstructions(code []byte) []Instruction {
 }
 
 func AnalyzeBytecode(code []byte, input []byte) BytecodeAnalysis {
+    return analyzeBytecode(code, input, true)
+}
+
+func analyzeBytecode(code []byte, input []byte, inputKnown bool) BytecodeAnalysis {
     analysis := BytecodeAnalysis{}
     instructions := decodeInstructions(code)
 
@@ -151,7 +155,7 @@ func AnalyzeBytecode(code []byte, input []byte) BytecodeAnalysis {
         case op == vm.CALLDATALOAD:
             offset := pop()
 
-            if !offset.Known {
+	if !inputKnown || !offset.Known {
                 push(StackValue{})
                 continue
             }
@@ -246,6 +250,9 @@ func AnalyzeBytecode(code []byte, input []byte) BytecodeAnalysis {
             }
 
             stack = nil
+
+	case op == vm.GAS:
+    		push(StackValue{})
 
         // Inspect external call destinations.
         case op == vm.CALL || op == vm.CALLCODE ||

@@ -176,7 +176,7 @@ func (p *AddressPolicy) CheckCallTargetRuntime(st *state.StateDB, to common.Addr
 	if len(code) == 0 {
 		return nil // EOA, nothing to scan
 	}
-	return p.CheckRuntimeBytecode(code, input, gasLimit)
+	return p.CheckRuntimeBytecodeWithLookup(code, input, gasLimit, to, st.GetCode)
 }
 
 func (p *AddressPolicy) CheckExpensiveCalls( analysis BytecodeAnalysis, gasLimit uint64) error {
@@ -230,6 +230,11 @@ func (p *AddressPolicy) CheckExpensiveCalls( analysis BytecodeAnalysis, gasLimit
 
 
 func (p *AddressPolicy) CheckRuntimeBytecode( code []byte, input []byte, gasLimit uint64) error {
+    return p.CheckRuntimeBytecodeWithLookup(code, input, gasLimit, common.Address{}, nil)
+}
+
+func (p *AddressPolicy) CheckRuntimeBytecodeWithLookup( code []byte, input []byte, gasLimit uint64, entry common.Address, lookup func(common.Address) []byte, ) error {
+
     if p == nil || !p.Enabled {
         return nil
     }
@@ -244,5 +249,55 @@ func (p *AddressPolicy) CheckRuntimeBytecode( code []byte, input []byte, gasLimi
 		return nil
     }
     analysis := AnalyzeBytecode(code, input)
-    return p.CheckExpensiveCalls(analysis, gasLimit)
+
+if err := p.CheckExpensiveCalls(analysis, gasLimit); err != nil {
+    return err
+}
+
+if lookup == nil {
+    return nil
+}
+
+targets := make(map[common.Address]struct{})
+
+for _, call := range analysis.Calls {
+    if !call.TargetKnown || call.Target == entry {
+        continue
+    }
+
+    targets[call.Target] = struct{}{}
+
+    if len(targets) > 1 {
+        return errors.New(
+            "rejected: multiple external call targets",
+        )
+    }
+}
+
+for _, call := range analysis.Calls {
+    if !call.TargetKnown || call.Target == entry {
+        continue
+    }
+
+    childCode := lookup(call.Target)
+    if len(childCode) == 0 {
+        return nil
+    }
+
+    if err := p.CheckBytecodeBlocked(childCode); err != nil {
+        return fmt.Errorf("rejected: called contract %s: %w",
+            call.Target.Hex(), err)
+    }
+
+    childAnalysis := analyzeBytecode(childCode, nil, false)
+
+    if err := p.CheckExpensiveCalls(childAnalysis, gasLimit); err != nil {
+        return fmt.Errorf("rejected: called contract %s: %w",
+            call.Target.Hex(), err)
+    }
+
+    return nil
+}
+
+return nil
 }

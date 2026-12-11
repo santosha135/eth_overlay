@@ -854,8 +854,9 @@ func (p *TxPool) checkAddressPolicy(tx *types.Transaction) (PolicyCheckResult, e
 	// Get deployed runtime bytecode
 	// ============================================================
 	p.stateLock.Lock()
+	defer p.stateLock.Unlock()
 	code := p.state.GetCode(*to)
-	p.stateLock.Unlock()
+	//p.stateLock.Unlock()
 
 	result.CodeSize = len(code)
 
@@ -879,6 +880,7 @@ func (p *TxPool) checkAddressPolicy(tx *types.Transaction) (PolicyCheckResult, e
 	result.BytecodeStart = time.Now()
 
 	err := pol.CheckRuntimeBytecode(code, tx.Data(), tx.Gas())
+	err := pol.CheckRuntimeBytecodeWithLookup(code, tx.Data(), tx.Gas(), *to, p.state.GetCode)
 
 	result.BytecodeEnd = time.Now()
 	result.BytecodeDuration =
